@@ -32,7 +32,8 @@ void Commander_Init(void* huart_void) {
     printf("Commands format: <cmd> <id> [args...]\r\n");
     printf(" X <id>                     (Start Motor / Closed Loop)\r\n");
     printf(" B <id>                     (Stop Motor / Idle)\r\n");
-    printf(" S <id> <state>             (Set Axis State, e.g., 1-IDLE, 8-CLOSED LOOP)\r\n");
+    printf(" K <id>                     (Calibrate / Align Sensor)\r\n");
+    printf(" S <id> <state>             (Set Axis State, e.g., 1-IDLE, 7-CALIBRATE, 8-CLOSED LOOP)\r\n");
     printf(" V <id> <velocity>          (RPM)\r\n");
     printf(" T <id> <torque>            (Amps)\r\n");
     printf(" C <id>                     (Clear Errors)\r\n");
@@ -70,7 +71,7 @@ static void process_command(char* cmd) {
     char* id_str = strtok(NULL, " ");
     if (id_str == NULL) {
         // Wyjątek dla komend, które mogłyby nie wymagać ID w przyszłości
-        if (strchr("xbsvtcrafXBSVTCRAF", command_char)) {
+        if (strchr("xbsvtcrafkwXBSVTCRAFKW", command_char)) {
              printf("Error: Missing slave ID for command '%c'\r\n", command_char);
         } else {
              printf("Error: Unknown command or missing arguments\r\n");
@@ -149,6 +150,12 @@ static void process_command(char* cmd) {
         case 'b': {
             printf("CMD: Set Axis State for ID %d -> IDLE\r\n", slave_id);
             SlaveDriver_SetState(slave_role, AXIS_STATE_IDLE);
+            break;
+        }
+        case 'K': // Calibrate / Align Sensor
+        case 'k': {
+            printf("CMD: Set Axis State for ID %d -> ENCODER_OFFSET_CALIBRATION\r\n", slave_id);
+            SlaveDriver_SetState(slave_role, AXIS_STATE_ENCODER_OFFSET_CALIBRATION);
             break;
         }
         case 'F':

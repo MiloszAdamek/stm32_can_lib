@@ -113,6 +113,14 @@ static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, uint8_t *data)
                     g_callbacks.stop();
                 }
             }
+            else if (state == AXIS_STATE_ENCODER_OFFSET_CALIBRATION ||
+                     state == AXIS_STATE_FULL_CALIBRATION_SEQUENCE)
+            {
+                if (g_callbacks.calibrate)
+                {
+                    g_callbacks.calibrate();
+                }
+            }
             break;
         }
         case ODRIVE_SET_INPUT_VEL:

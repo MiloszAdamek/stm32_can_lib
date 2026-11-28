@@ -95,6 +95,8 @@ typedef enum
 #define MOTOR_FAULT_ENCODER                 (1UL << 10)
 #define MOTOR_FAULT_CONTROL                 (1UL << 11)
 #define MOTOR_FAULT_INVALID_MEASUREMENTS    (1UL << 12)
+#define MOTOR_FAULT_COMM_TIMEOUT            (1UL << 13)
+#define MOTOR_FAULT_NOT_ALIGNED             (1UL << 14)
 
 
 /**
@@ -155,6 +157,7 @@ typedef struct
 {
     void (*start)(void);
     void (*stop)(void);
+    void (*calibrate)(void);
 
     void (*set_speed)(float rpm);
     void (*set_torque)(float iq);
