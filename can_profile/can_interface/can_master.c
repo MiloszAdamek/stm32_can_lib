@@ -107,4 +107,34 @@ void CAN_Master_Send_TorqueLimit(uint8_t target_node_id, float torque_limit)
     send_can_frame(id, (uint8_t *)&torque_limit, sizeof(torque_limit));
 }
 
+void CAN_Master_Send_SetParam(uint8_t target_node_id, uint16_t param_id, uint8_t value_type, uint8_t flags, const uint8_t value[4])
+{
+    uint8_t data[8] = {0};
+    memcpy(&data[0], &param_id, sizeof(uint16_t));
+    data[2] = value_type;
+    data[3] = flags;
+    if (value != NULL)
+    {
+        memcpy(&data[4], value, 4);
+    }
+
+    uint32_t id = ODRIVE_MAKE_CAN_ID(target_node_id, DRV_SET_PARAM);
+    send_can_frame(id, data, 8);
+}
+
+void CAN_Master_Send_GetParam(uint8_t target_node_id, uint16_t param_id)
+{
+    uint8_t data[2];
+    memcpy(&data[0], &param_id, sizeof(uint16_t));
+
+    uint32_t id = ODRIVE_MAKE_CAN_ID(target_node_id, DRV_GET_PARAM);
+    send_can_frame(id, data, 2);
+}
+
+void CAN_Master_Send_ConfigCmd(uint8_t target_node_id, uint8_t cmd)
+{
+    uint32_t id = ODRIVE_MAKE_CAN_ID(target_node_id, DRV_CONFIG_CMD);
+    send_can_frame(id, &cmd, 1);
+}
+
 #endif // DEVICE_IS_MASTER

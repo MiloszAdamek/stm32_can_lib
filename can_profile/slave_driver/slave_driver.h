@@ -169,6 +169,24 @@ void SlaveDriver_SetTorqueLimit(SlaveRole_t role, float torque_limit);
  */
 void SlaveDriver_SetWatchdogTimeout(SlaveRole_t role, uint16_t timeout_ms);
 
+// --- KONFIGURACJA PARAMETRÓW PO CAN (BLOCKING Z TIMEOUTEM RTOS) ---
+
+CAN_ParamStatus_t SlaveDriver_SetParamFloat(SlaveRole_t role, CAN_ParamId_t param_id, float value, bool apply, uint32_t timeout_ms);
+CAN_ParamStatus_t SlaveDriver_SetParamU32(SlaveRole_t role, CAN_ParamId_t param_id, uint32_t value, bool apply, uint32_t timeout_ms);
+CAN_ParamStatus_t SlaveDriver_SetParamBool(SlaveRole_t role, CAN_ParamId_t param_id, bool value, bool apply, uint32_t timeout_ms);
+
+CAN_ParamStatus_t SlaveDriver_GetParamFloat(SlaveRole_t role, CAN_ParamId_t param_id, float *out_value, uint32_t timeout_ms);
+CAN_ParamStatus_t SlaveDriver_GetParamU32(SlaveRole_t role, CAN_ParamId_t param_id, uint32_t *out_value, uint32_t timeout_ms);
+
+CAN_ParamStatus_t SlaveDriver_ApplyConfig(SlaveRole_t role, uint32_t timeout_ms);
+CAN_ParamStatus_t SlaveDriver_LoadDefaultConfig(SlaveRole_t role, uint32_t timeout_ms);
+
+/**
+ * @brief Wysyła pełny profil konfiguracyjny do wybranego Slave'a i wywołuje APPLY.
+ * @return true jeśli wszystkie parametry i APPLY zakończyły się statusem CAN_PARAM_OK.
+ */
+bool SlaveDriver_UploadProfile(SlaveRole_t role, const CAN_SlaveProfile_t *profile, uint32_t timeout_ms);
+
 #endif /* INC_SLAVE_DRIVER_H_ */
 
 #endif

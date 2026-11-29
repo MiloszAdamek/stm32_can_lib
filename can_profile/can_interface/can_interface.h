@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "can_wrapper.h"
+#include "can_params.h"
 
 // =================================================================================
 // INSTRUKCJA KONFIGURACJI
@@ -55,6 +56,10 @@ typedef enum
     ODRIVE_REBOOT = 0x16,
     DRV_SET_WATCHDOG_TIMEOUT = 0x17,
     ODRIVE_CLEAR_ERRORS = 0x18,
+    DRV_SET_PARAM = 0x19,
+    DRV_GET_PARAM = 0x1A,
+    DRV_PARAM_RESPONSE = 0x1B,
+    DRV_CONFIG_CMD = 0x1C,
 } ODrive_CAN_Commands_t;
 
 /**
@@ -183,6 +188,10 @@ typedef struct
     void (*set_torque_limit_Nm)(float torque_limit_Nm);
 
     void (*set_watchdog_timeout)(uint16_t timeout_ms);
+
+    void (*set_param)(uint16_t param_id, uint8_t value_type, uint8_t flags, const uint8_t value[4]);
+    void (*get_param)(uint16_t param_id);
+    void (*config_cmd)(uint8_t cmd);
 } CAN_Slave_Callbacks_t;
 
 /**
@@ -197,6 +206,8 @@ void CAN_Slave_Init(void *hcan_void, uint8_t my_axis_id, const CAN_Slave_Callbac
 void CAN_Slave_Heartbeat(void);
 
 void CAN_Slave_Telemetry(void);
+
+void CAN_Slave_SendParamResponse(uint16_t param_id, uint8_t status, uint8_t value_type, const uint8_t value[4]);
 
 void CAN_Slave_PrintLastCommand(void);
 
@@ -282,6 +293,10 @@ void CAN_Master_Send_Limits(uint8_t target_node_id, uint16_t speed_limit, uint16
  * @param torque_limit Limit momentu w [A].
  */
 void CAN_Master_Send_TorqueLimit(uint8_t target_node_id, float torque_limit);
+
+void CAN_Master_Send_SetParam(uint8_t target_node_id, uint16_t param_id, uint8_t value_type, uint8_t flags, const uint8_t value[4]);
+void CAN_Master_Send_GetParam(uint8_t target_node_id, uint16_t param_id);
+void CAN_Master_Send_ConfigCmd(uint8_t target_node_id, uint8_t cmd);
 
 #endif // DEVICE_IS_MASTER
 

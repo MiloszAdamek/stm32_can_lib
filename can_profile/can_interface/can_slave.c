@@ -209,7 +209,38 @@ static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, uint8_t *data)
         {   
             float new_torque_limit_A;
             memcpy(&new_torque_limit_A, &data[0], sizeof(float));
-            g_callbacks.set_torque_limit_A(new_torque_limit_A);
+            if (g_callbacks.set_torque_limit_A)
+            {
+                g_callbacks.set_torque_limit_A(new_torque_limit_A);
+            }
+            break;
+        }
+        case DRV_SET_PARAM:
+        {
+            if (g_callbacks.set_param)
+            {
+                uint16_t param_id;
+                memcpy(&param_id, &data[0], sizeof(uint16_t));
+                g_callbacks.set_param(param_id, data[2], data[3], &data[4]);
+            }
+            break;
+        }
+        case DRV_GET_PARAM:
+        {
+            if (g_callbacks.get_param)
+            {
+                uint16_t param_id;
+                memcpy(&param_id, &data[0], sizeof(uint16_t));
+                g_callbacks.get_param(param_id);
+            }
+            break;
+        }
+        case DRV_CONFIG_CMD:
+        {
+            if (g_callbacks.config_cmd)
+            {
+                g_callbacks.config_cmd(data[0]);
+            }
             break;
         }
 
@@ -274,6 +305,26 @@ void CAN_Slave_PrintLastCommand(void)
             printf("CAN CMD: SET_WATCHDOG_TIMEOUT | Timeout: %u ms\r\n", timeout_ms);
             break;
         }
+        case DRV_SET_PARAM:
+        {
+            uint16_t param_id;
+            memcpy(&param_id, &g_last_cmd_payload[0], sizeof(uint16_t));
+            printf("CAN CMD: SET_PARAM | ID: 0x%04X, Type: %u, Flags: 0x%02X\r\n",
+                   (unsigned int)param_id, (unsigned int)g_last_cmd_payload[2], (unsigned int)g_last_cmd_payload[3]);
+            break;
+        }
+        case DRV_GET_PARAM:
+        {
+            uint16_t param_id;
+            memcpy(&param_id, &g_last_cmd_payload[0], sizeof(uint16_t));
+            printf("CAN CMD: GET_PARAM | ID: 0x%04X\r\n", (unsigned int)param_id);
+            break;
+        }
+        case DRV_CONFIG_CMD:
+        {
+            printf("CAN CMD: CONFIG_CMD | Cmd: %u\r\n", (unsigned int)g_last_cmd_payload[0]);
+            break;
+        }
         default:
         {
             if (g_last_cmd_id != (uint32_t)-1) {
@@ -329,6 +380,33 @@ void CAN_Slave_Telemetry(void)
 
     uint32_t id = ODRIVE_MAKE_CAN_ID(g_my_axis_id, ODRIVE_GET_ENCODER_ESTIMATES);
     send_can_frame(id, tx_data, 8);
+}
+
+void CAN_Slave_SendParamResponse(uint16_t param_id, uint8_t status, uint8_t value_type, const uint8_t value[4])
+{
+    uint8_t tx_data[8] = {0};
+
+    memcpy(&tx_data[0], &param_id, sizeof(uint16_t));
+    tx_data[2] = status;
+    tx_data[3] = value_type;
+    if (value != NULL)
+    {
+        memcpy(&tx_data[4], value, 4);
+    }
+
+    CAN_Wrapper_TxHeader_t tx_header;
+    tx_header.Identifier = ODRIVE_MAKE_CAN_ID(g_my_axis_id, DRV_PARAM_RESPONSE);
+    tx_header.DataLength = 8;
+
+    // Poczekaj krótko jeśli 3-elementowe TX FIFO jest chwilowo zajęte przez Heartbeat/Telemetrię
+    uint32_t t0 = HAL_GetTick();
+    while (CAN_Wrapper_Transmit(&tx_header, tx_data) == HAL_BUSY)
+    {
+        if ((HAL_GetTick() - t0) >= 5U)
+        {
+            break;
+        }
+    }
 }
 
 #endif // DEVICE_IS_SLAVE
