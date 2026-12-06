@@ -517,7 +517,7 @@ bool SlaveDriver_UploadProfile(SlaveRole_t role, const ControllerConfig_t *p, ui
 
         if (st != CAN_PARAM_OK)
         {
-            printf("Upload FAIL at 0x%04X (status=%u)\r\n", (unsigned int)d->param_id, (unsigned int)st);
+            printf("Upload FAIL at 0x%04X (%s)\r\n", (unsigned int)d->param_id, CAN_ParamStatusToStr((uint8_t)st));
             return false;
         }
     }
@@ -525,7 +525,7 @@ bool SlaveDriver_UploadProfile(SlaveRole_t role, const ControllerConfig_t *p, ui
     CAN_ParamStatus_t st = SlaveDriver_ApplyConfig(role, timeout_ms);
     if (st != CAN_PARAM_OK)
     {
-        printf("Upload FAIL at APPLY (status=%u)\r\n", (unsigned int)st);
+        printf("Upload FAIL at APPLY (%s)\r\n", CAN_ParamStatusToStr((uint8_t)st));
         return false;
     }
     return true;

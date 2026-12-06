@@ -121,10 +121,9 @@ static void prv_handle_upload_cmd(char *arg1, char *arg2, char *arg3)
         if (save_to_flash) {
             if (match) {
                 CAN_ParamStatus_t save_st = SlaveDriver_SaveConfig(role, 500);
-                printf("SaveToFlash (ID %u): %s (status=%u)\r\n",
+                printf("SaveToFlash (ID %u): %s\r\n",
                        (unsigned int)target_id,
-                       (save_st == CAN_PARAM_OK) ? "OK" : "FAIL",
-                       (unsigned int)save_st);
+                       CAN_ParamStatusToStr((uint8_t)save_st));
             } else {
                 printf("SaveToFlash skipped: verification FAILED!\r\n");
             }
@@ -335,11 +334,11 @@ static void process_command(char* cmd) {
             if (ptype == CAN_PARAM_FLOAT) {
                 float val = 0.0f;
                 CAN_ParamStatus_t st = SlaveDriver_GetParamFloat(slave_role, (CAN_ParamId_t)param_id, &val, 50);
-                printf("CMD: Get Param 0x%04X (ID %d) -> status=%u, val=%.5f\r\n", param_id, slave_id, (unsigned int)st, val);
+                printf("CMD: Get Param 0x%04X (ID %d) -> %s, val=%.5f\r\n", param_id, slave_id, CAN_ParamStatusToStr((uint8_t)st), val);
             } else {
                 uint32_t uval = 0;
                 CAN_ParamStatus_t st = SlaveDriver_GetParamU32(slave_role, (CAN_ParamId_t)param_id, &uval, 50);
-                printf("CMD: Get Param 0x%04X (ID %d) -> status=%u, val=%lu\r\n", param_id, slave_id, (unsigned int)st, (unsigned long)uval);
+                printf("CMD: Get Param 0x%04X (ID %d) -> %s, val=%lu\r\n", param_id, slave_id, CAN_ParamStatusToStr((uint8_t)st), (unsigned long)uval);
             }
             break;
         }
@@ -354,28 +353,28 @@ static void process_command(char* cmd) {
             if (ptype == CAN_PARAM_BOOL) {
                 bool bval = (atoi(arg2_str) != 0);
                 CAN_ParamStatus_t st = SlaveDriver_SetParamBool(slave_role, (CAN_ParamId_t)param_id, bval, true, 50);
-                printf("CMD: Set Param 0x%04X (ID %d) = %u -> status=%u\r\n", param_id, slave_id, bval ? 1U : 0U, (unsigned int)st);
+                printf("CMD: Set Param 0x%04X (ID %d) = %u -> %s\r\n", param_id, slave_id, bval ? 1U : 0U, CAN_ParamStatusToStr((uint8_t)st));
             } else if (ptype == CAN_PARAM_UINT32) {
                 uint32_t uval = (uint32_t)strtoul(arg2_str, NULL, 0);
                 CAN_ParamStatus_t st = SlaveDriver_SetParamU32(slave_role, (CAN_ParamId_t)param_id, uval, true, 50);
-                printf("CMD: Set Param 0x%04X (ID %d) = %lu -> status=%u\r\n", param_id, slave_id, (unsigned long)uval, (unsigned int)st);
+                printf("CMD: Set Param 0x%04X (ID %d) = %lu -> %s\r\n", param_id, slave_id, (unsigned long)uval, CAN_ParamStatusToStr((uint8_t)st));
             } else {
                 float val = (float)atof(arg2_str);
                 CAN_ParamStatus_t st = SlaveDriver_SetParamFloat(slave_role, (CAN_ParamId_t)param_id, val, true, 50);
-                printf("CMD: Set Param 0x%04X (ID %d) = %.5f -> status=%u\r\n", param_id, slave_id, val, (unsigned int)st);
+                printf("CMD: Set Param 0x%04X (ID %d) = %.5f -> %s\r\n", param_id, slave_id, val, CAN_ParamStatusToStr((uint8_t)st));
             }
             break;
         }
         case 'P':
         case 'p': {
             CAN_ParamStatus_t st = SlaveDriver_SaveConfig(slave_role, 500);
-            printf("CMD: SaveConfig to Flash (ID %d) -> status=%u\r\n", slave_id, (unsigned int)st);
+            printf("CMD: SaveConfig to Flash (ID %d) -> %s\r\n", slave_id, CAN_ParamStatusToStr((uint8_t)st));
             break;
         }
         case 'D':
         case 'd': {
             CAN_ParamStatus_t st = SlaveDriver_LoadDefaultConfig(slave_role, 500);
-            printf("CMD: LoadDefaultConfig + Erase Flash (ID %d) -> status=%u\r\n", slave_id, (unsigned int)st);
+            printf("CMD: LoadDefaultConfig + Erase Flash (ID %d) -> %s\r\n", slave_id, CAN_ParamStatusToStr((uint8_t)st));
             break;
         }
         default:
