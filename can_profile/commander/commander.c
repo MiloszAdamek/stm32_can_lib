@@ -19,6 +19,16 @@ static volatile bool g_new_command_flag = false;
 
 static void process_command(char* cmd);
 
+static CAN_ParamType_t prv_get_param_type(uint16_t param_id)
+{
+    switch (param_id) {
+#define X(name, id, field, vtype, dflag, minv, maxv, cli) case (id): return (vtype);
+        FOC_PARAM_LIST(X)
+#undef X
+        default: return CAN_PARAM_FLOAT;
+    }
+}
+
 static bool prv_streq_nocase(const char *a, const char *b)
 {
     if (a == NULL || b == NULL) return false;
@@ -321,21 +331,39 @@ static void process_command(char* cmd) {
                 break;
             }
             uint16_t param_id = (uint16_t)strtoul(arg1_str, NULL, 0);
-            float val = 0.0f;
-            CAN_ParamStatus_t st = SlaveDriver_GetParamFloat(slave_role, (CAN_ParamId_t)param_id, &val, 50);
-            printf("CMD: Get Param 0x%04X (ID %d) -> status=%u, val=%.5f\r\n", param_id, slave_id, (unsigned int)st, val);
+            CAN_ParamType_t ptype = prv_get_param_type(param_id);
+            if (ptype == CAN_PARAM_FLOAT) {
+                float val = 0.0f;
+                CAN_ParamStatus_t st = SlaveDriver_GetParamFloat(slave_role, (CAN_ParamId_t)param_id, &val, 50);
+                printf("CMD: Get Param 0x%04X (ID %d) -> status=%u, val=%.5f\r\n", param_id, slave_id, (unsigned int)st, val);
+            } else {
+                uint32_t uval = 0;
+                CAN_ParamStatus_t st = SlaveDriver_GetParamU32(slave_role, (CAN_ParamId_t)param_id, &uval, 50);
+                printf("CMD: Get Param 0x%04X (ID %d) -> status=%u, val=%lu\r\n", param_id, slave_id, (unsigned int)st, (unsigned long)uval);
+            }
             break;
         }
         case 'M':
         case 'm': {
             if (arg1_str == NULL || arg2_str == NULL) {
-                printf("Error: Usage: M <id> <param_hex> <float_val>\r\n");
+                printf("Error: Usage: M <id> <param_hex> <val>\r\n");
                 break;
             }
             uint16_t param_id = (uint16_t)strtoul(arg1_str, NULL, 0);
-            float val = (float)atof(arg2_str);
-            CAN_ParamStatus_t st = SlaveDriver_SetParamFloat(slave_role, (CAN_ParamId_t)param_id, val, true, 50);
-            printf("CMD: Set Param 0x%04X (ID %d) = %.5f -> status=%u\r\n", param_id, slave_id, val, (unsigned int)st);
+            CAN_ParamType_t ptype = prv_get_param_type(param_id);
+            if (ptype == CAN_PARAM_BOOL) {
+                bool bval = (atoi(arg2_str) != 0);
+                CAN_ParamStatus_t st = SlaveDriver_SetParamBool(slave_role, (CAN_ParamId_t)param_id, bval, true, 50);
+                printf("CMD: Set Param 0x%04X (ID %d) = %u -> status=%u\r\n", param_id, slave_id, bval ? 1U : 0U, (unsigned int)st);
+            } else if (ptype == CAN_PARAM_UINT32) {
+                uint32_t uval = (uint32_t)strtoul(arg2_str, NULL, 0);
+                CAN_ParamStatus_t st = SlaveDriver_SetParamU32(slave_role, (CAN_ParamId_t)param_id, uval, true, 50);
+                printf("CMD: Set Param 0x%04X (ID %d) = %lu -> status=%u\r\n", param_id, slave_id, (unsigned long)uval, (unsigned int)st);
+            } else {
+                float val = (float)atof(arg2_str);
+                CAN_ParamStatus_t st = SlaveDriver_SetParamFloat(slave_role, (CAN_ParamId_t)param_id, val, true, 50);
+                printf("CMD: Set Param 0x%04X (ID %d) = %.5f -> status=%u\r\n", param_id, slave_id, val, (unsigned int)st);
+            }
             break;
         }
         case 'P':
