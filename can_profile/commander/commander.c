@@ -19,111 +19,6 @@ static volatile bool g_new_command_flag = false;
 
 static void process_command(char* cmd);
 
-typedef struct {
-    const char *name;
-    uint8_t default_node_id;
-    CAN_SlaveProfile_t profile;
-} NamedSlaveProfile_t;
-
-static const NamedSlaveProfile_t s_profiles[] = {
-    {
-        .name = "flywheel",
-        .default_node_id = 1,
-        .profile = {
-            .encoder_type = 1, .pole_pairs = 20, .torque_constant_kt = 0.083f, .velocity_constant_kv = 100.0f, .align_voltage = 0.5f,
-            .kp_id = 0.008f, .ki_id = 10.0f, .kp_iq = 0.008f, .ki_iq = 10.0f,
-            .kp_speed = 0.00089f, .ki_speed = 0.001f, .kp_pos = 10.0f, .ki_pos = 2.0f, .pos_limit_rad_s = 104.72f,
-            .kp_fw = 0.09155f, .ki_fw = 1500.0f, .limit_fw = 0.5f,
-            .voltage_supply = 25.0f, .overvoltage_threshold = 0.0f, .undervoltage_threshold = 0.0f,
-            .current_limit_A = 10.0f, .speed_limit_rpm = 0.0f, .motor_max_temp_c = 60.0f, .mosfet_max_temp_c = 70.0f,
-            .brake_enabled = true, .brake_duty_max = 0.95f, .brake_v_on = 26.2f, .brake_v_target = 25.8f, .brake_v_off = 25.6f,
-            .brake_temp_max_trip = 100.0f, .brake_temp_hyst = 10.0f, .brake_kp = 0.45f, .brake_ki = 0.0f, .brake_r_ohm = 8.0f,
-            .drv_csa_gain = 2, .drv_idrivep_hs = 4, .drv_idriven_hs = 4, .drv_idrivep_ls = 4, .drv_idriven_ls = 4,
-            .drv_drive_time = 3, .drv_dead_time = 2, .drv_ocp_level = 6, .drv_ocp_mode = 0, .drv_ocp_deg = 3
-        }
-    },
-    {
-        .name = "drive",
-        .default_node_id = 2,
-        .profile = {
-            .encoder_type = 1, .pole_pairs = 20, .torque_constant_kt = 0.083f, .velocity_constant_kv = 100.0f, .align_voltage = 0.5f,
-            .kp_id = 0.008f, .ki_id = 10.0f, .kp_iq = 0.008f, .ki_iq = 10.0f,
-            .kp_speed = 0.00089f, .ki_speed = 0.001f, .kp_pos = 10.0f, .ki_pos = 2.0f, .pos_limit_rad_s = 104.72f,
-            .kp_fw = 0.09155f, .ki_fw = 1500.0f, .limit_fw = 0.5f,
-            .voltage_supply = 25.0f, .overvoltage_threshold = 0.0f, .undervoltage_threshold = 0.0f,
-            .current_limit_A = 10.0f, .speed_limit_rpm = 0.0f, .motor_max_temp_c = 60.0f, .mosfet_max_temp_c = 70.0f,
-            .brake_enabled = true, .brake_duty_max = 0.95f, .brake_v_on = 26.2f, .brake_v_target = 25.8f, .brake_v_off = 25.6f,
-            .brake_temp_max_trip = 100.0f, .brake_temp_hyst = 10.0f, .brake_kp = 0.45f, .brake_ki = 0.0f, .brake_r_ohm = 8.0f,
-            .drv_csa_gain = 2, .drv_idrivep_hs = 4, .drv_idriven_hs = 4, .drv_idrivep_ls = 4, .drv_idriven_ls = 4,
-            .drv_drive_time = 3, .drv_dead_time = 2, .drv_ocp_level = 6, .drv_ocp_mode = 0, .drv_ocp_deg = 3
-        }
-    },
-    {
-        .name = "d5312s",
-        .default_node_id = 2,
-        .profile = {
-            .encoder_type = 1, .pole_pairs = 7, .torque_constant_kt = 0.025f, .velocity_constant_kv = 330.0f, .align_voltage = 0.5f,
-            .kp_id = 0.32f, .ki_id = 5.0f, .kp_iq = 0.32f, .ki_iq = 5.0f,
-            .kp_speed = 0.00089f, .ki_speed = 0.001f, .kp_pos = 10.0f, .ki_pos = 2.0f, .pos_limit_rad_s = 104.72f,
-            .kp_fw = 0.09155f, .ki_fw = 1500.0f, .limit_fw = 0.5f,
-            .voltage_supply = 25.0f, .overvoltage_threshold = 0.0f, .undervoltage_threshold = 0.0f,
-            .current_limit_A = 10.0f, .speed_limit_rpm = 0.0f, .motor_max_temp_c = 60.0f, .mosfet_max_temp_c = 70.0f,
-            .brake_enabled = false, .brake_duty_max = 0.95f, .brake_v_on = 26.2f, .brake_v_target = 25.8f, .brake_v_off = 25.6f,
-            .brake_temp_max_trip = 100.0f, .brake_temp_hyst = 10.0f, .brake_kp = 0.45f, .brake_ki = 0.0f, .brake_r_ohm = 8.0f,
-            .drv_csa_gain = 2, .drv_idrivep_hs = 4, .drv_idriven_hs = 4, .drv_idrivep_ls = 4, .drv_idriven_ls = 4,
-            .drv_drive_time = 3, .drv_dead_time = 2, .drv_ocp_level = 6, .drv_ocp_mode = 0, .drv_ocp_deg = 3
-        }
-    },
-    {
-        .name = "tl50m10",
-        .default_node_id = 2,
-        .profile = {
-            .encoder_type = 0, .pole_pairs = 14, .torque_constant_kt = 0.05f, .velocity_constant_kv = 130.0f, .align_voltage = 1.5f,
-            .kp_id = 0.64f, .ki_id = 10.0f, .kp_iq = 0.64f, .ki_iq = 10.0f,
-            .kp_speed = 0.00089f, .ki_speed = 0.001f, .kp_pos = 10.0f, .ki_pos = 2.0f, .pos_limit_rad_s = 104.72f,
-            .kp_fw = 0.09155f, .ki_fw = 1500.0f, .limit_fw = 0.5f,
-            .voltage_supply = 25.0f, .overvoltage_threshold = 0.0f, .undervoltage_threshold = 0.0f,
-            .current_limit_A = 10.0f, .speed_limit_rpm = 0.0f, .motor_max_temp_c = 60.0f, .mosfet_max_temp_c = 70.0f,
-            .brake_enabled = false, .brake_duty_max = 0.95f, .brake_v_on = 26.2f, .brake_v_target = 25.8f, .brake_v_off = 25.6f,
-            .brake_temp_max_trip = 100.0f, .brake_temp_hyst = 10.0f, .brake_kp = 0.45f, .brake_ki = 0.0f, .brake_r_ohm = 8.0f,
-            .drv_csa_gain = 2, .drv_idrivep_hs = 4, .drv_idriven_hs = 4, .drv_idrivep_ls = 4, .drv_idriven_ls = 4,
-            .drv_drive_time = 3, .drv_dead_time = 2, .drv_ocp_level = 5, .drv_ocp_mode = 0, .drv_ocp_deg = 3
-        }
-    },
-    {
-        .name = "gm2804",
-        .default_node_id = 2,
-        .profile = {
-            .encoder_type = 0, .pole_pairs = 7, .torque_constant_kt = 0.0306f, .velocity_constant_kv = 168.0f, .align_voltage = 4.0f,
-            .kp_id = 1.2f, .ki_id = 200.0f, .kp_iq = 1.2f, .ki_iq = 200.0f,
-            .kp_speed = 0.00089f, .ki_speed = 0.001f, .kp_pos = 10.0f, .ki_pos = 2.0f, .pos_limit_rad_s = 104.72f,
-            .kp_fw = 0.09155f, .ki_fw = 1500.0f, .limit_fw = 0.5f,
-            .voltage_supply = 25.0f, .overvoltage_threshold = 0.0f, .undervoltage_threshold = 0.0f,
-            .current_limit_A = 5.0f, .speed_limit_rpm = 0.0f, .motor_max_temp_c = 60.0f, .mosfet_max_temp_c = 70.0f,
-            .brake_enabled = false, .brake_duty_max = 0.95f, .brake_v_on = 26.2f, .brake_v_target = 25.8f, .brake_v_off = 25.6f,
-            .brake_temp_max_trip = 100.0f, .brake_temp_hyst = 10.0f, .brake_kp = 0.45f, .brake_ki = 0.0f, .brake_r_ohm = 8.0f,
-            .drv_csa_gain = 3, .drv_idrivep_hs = 3, .drv_idriven_hs = 3, .drv_idrivep_ls = 3, .drv_idriven_ls = 3,
-            .drv_drive_time = 1, .drv_dead_time = 1, .drv_ocp_level = 0, .drv_ocp_mode = 0, .drv_ocp_deg = 2
-        }
-    },
-    {
-        .name = "test",
-        .default_node_id = 2,
-        .profile = {
-            .encoder_type = 1, .pole_pairs = 20, .torque_constant_kt = 0.083f, .velocity_constant_kv = 100.0f, .align_voltage = 0.6f,
-            .kp_id = 0.011f, .ki_id = 12.0f, .kp_iq = 0.011f, .ki_iq = 12.0f,
-            .kp_speed = 0.0010f, .ki_speed = 0.0020f, .kp_pos = 10.0f, .ki_pos = 2.0f, .pos_limit_rad_s = 104.72f,
-            .kp_fw = 0.09155f, .ki_fw = 1500.0f, .limit_fw = 0.5f,
-            .voltage_supply = 25.0f, .overvoltage_threshold = 30.0f, .undervoltage_threshold = 17.5f,
-            .current_limit_A = 12.5f, .speed_limit_rpm = 0.0f, .motor_max_temp_c = 65.0f, .mosfet_max_temp_c = 75.0f,
-            .brake_enabled = true, .brake_duty_max = 0.95f, .brake_v_on = 26.2f, .brake_v_target = 25.8f, .brake_v_off = 25.6f,
-            .brake_temp_max_trip = 100.0f, .brake_temp_hyst = 10.0f, .brake_kp = 0.45f, .brake_ki = 0.0f, .brake_r_ohm = 8.0f,
-            .drv_csa_gain = 2, .drv_idrivep_hs = 4, .drv_idriven_hs = 4, .drv_idrivep_ls = 4, .drv_idriven_ls = 4,
-            .drv_drive_time = 3, .drv_dead_time = 2, .drv_ocp_level = 6, .drv_ocp_mode = 0, .drv_ocp_deg = 3
-        }
-    }
-};
-
 static bool prv_streq_nocase(const char *a, const char *b)
 {
     if (a == NULL || b == NULL) return false;
@@ -135,25 +30,20 @@ static bool prv_streq_nocase(const char *a, const char *b)
     return (*a == '\0' && *b == '\0');
 }
 
-static const NamedSlaveProfile_t *prv_find_profile(const char *name)
-{
-    for (size_t i = 0; i < sizeof(s_profiles) / sizeof(s_profiles[0]); i++) {
-        if (prv_streq_nocase(s_profiles[i].name, name)) {
-            return &s_profiles[i];
-        }
-    }
-    return NULL;
-}
-
 static void prv_print_profiles(void)
 {
+    size_t count = 0;
+    const NodeProfileEntry_t *profiles = NodeProfiles_GetAll(&count);
+
     printf("Available profiles:\r\n");
-    for (size_t i = 0; i < sizeof(s_profiles) / sizeof(s_profiles[0]); i++) {
-        printf("  %-10s (default ID: %u, poles: %lu, I_lim: %.1f A)\r\n",
-               s_profiles[i].name,
-               (unsigned int)s_profiles[i].default_node_id,
-               (unsigned long)s_profiles[i].profile.pole_pairs,
-               s_profiles[i].profile.current_limit_A);
+    for (size_t i = 0; i < count; i++) {
+        const ControllerConfig_t *cfg = profiles[i].config;
+        printf("  %-10s (default ID: %u, poles: %u, I_lim: %.1f A) [%s]\r\n",
+               profiles[i].cli_name,
+               (unsigned int)cfg->node_id,
+               (unsigned int)cfg->motor.pole_pairs,
+               cfg->limits.current_limit_A,
+               cfg->name ? cfg->name : "");
     }
 }
 
@@ -175,15 +65,15 @@ static void prv_handle_upload_cmd(char *arg1, char *arg2)
         profile_name = arg1;
     }
 
-    const NamedSlaveProfile_t *entry = prv_find_profile(profile_name);
-    if (entry == NULL) {
+    const ControllerConfig_t *profile = NodeProfiles_FindByName(profile_name);
+    if (profile == NULL) {
         printf("Error: Unknown profile '%s'\r\n", profile_name);
         prv_print_profiles();
         return;
     }
 
     if (target_id == 0) {
-        target_id = entry->default_node_id;
+        target_id = profile->node_id;
     }
 
     SlaveRole_t role = GetSlaveRoleFromId(target_id);
@@ -192,9 +82,12 @@ static void prv_handle_upload_cmd(char *arg1, char *arg2)
         return;
     }
 
-    printf("CMD: Uploading profile '%s' to ID %u...\r\n", entry->name, (unsigned int)target_id);
+    printf("CMD: Uploading profile '%s' (%s) to ID %u...\r\n",
+           profile_name,
+           profile->name ? profile->name : "",
+           (unsigned int)target_id);
     uint32_t t0 = HAL_GetTick();
-    bool ok = SlaveDriver_UploadProfile(role, &entry->profile, 100);
+    bool ok = SlaveDriver_UploadProfile(role, profile, 100);
     uint32_t dt = HAL_GetTick() - t0;
     printf("UploadProfile: %s (%lu ms)\r\n", ok ? "OK" : "FAIL", (unsigned long)dt);
 
@@ -206,9 +99,9 @@ static void prv_handle_upload_cmd(char *arg1, char *arg2)
         CAN_ParamStatus_t s3 = SlaveDriver_GetParamFloat(role, CAN_PARAM_MOTOR_ALIGN_VOLTAGE, &align_v, 50);
         CAN_ParamStatus_t s4 = SlaveDriver_GetParamU32(role, CAN_PARAM_MOTOR_POLE_PAIRS, &poles, 50);
         bool match = (s1 == CAN_PARAM_OK && s2 == CAN_PARAM_OK && s3 == CAN_PARAM_OK && s4 == CAN_PARAM_OK) &&
-                     (poles == entry->profile.pole_pairs) &&
-                     (fabsf(kp_iq - entry->profile.kp_iq) < 0.0005f) &&
-                     (fabsf(curr_lim - entry->profile.current_limit_A) < 0.05f);
+                     (poles == profile->motor.pole_pairs) &&
+                     (fabsf(kp_iq - profile->gains.kp_iq) < 0.0005f) &&
+                     (fabsf(curr_lim - profile->limits.current_limit_A) < 0.05f);
         printf("Verify: %s | poles=%lu, kp_iq=%.4f, I_lim=%.2f A, align_v=%.2f V\r\n",
                match ? "PASS" : "FAIL", (unsigned long)poles, kp_iq, curr_lim, align_v);
     }

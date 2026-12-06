@@ -6,19 +6,12 @@
 #include "can_wrapper.h"
 #include "can_interface.h"
 #include "main.h"
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdbool.h>
 
-// =================================================================================
-// ===           				KONFIGURACJA 								     ===
-// =================================================================================
-const uint8_t SLAVE_NODE_IDS[NUM_SLAVES] = {
-    [FLYWHEEL] = 1, // Koło zamachowe ma CAN ID 1
-    // [MOTOR_LEFT]  = 2,
-    // [MOTOR_RIGHT] = 3,
-    [DRIVE_WHEEL] = 2};
-// =================================================================================
+/* SLAVE_NODE_IDS[NUM_SLAVES] jest zdefiniowane w motor_driver_config/robot_topology.c */
 
 // Przechowuje stan Slave'ów
 static volatile SlaveState_t g_slave_states[NUM_SLAVES];
@@ -271,14 +264,7 @@ void SlaveDriver_StopAll(void)
  */
 SlaveRole_t GetSlaveRoleFromId(uint8_t node_id)
 {
-    for (int i = 0; i < NUM_SLAVES; i++)
-    {
-        if (SLAVE_NODE_IDS[i] == node_id)
-        {
-            return (SlaveRole_t)i; // Zwraca rolę (indeks), np. FLYWHEEL (0)
-        }
-    }
-    return NUM_SLAVES; // Zwraca wartość oznaczającą błąd (nie znaleziono ID)
+    return RobotTopology_GetRoleFromId(node_id);
 }
 
 void SlaveDriver_SetLimits(SlaveRole_t role, uint16_t speed_limit, uint16_t torque_limit)
@@ -452,77 +438,75 @@ CAN_ParamStatus_t SlaveDriver_LoadDefaultConfig(SlaveRole_t role, uint32_t timeo
     return st;
 }
 
-bool SlaveDriver_UploadProfile(SlaveRole_t role, const CAN_SlaveProfile_t *p, uint32_t timeout_ms)
+typedef struct
+{
+    uint16_t param_id;
+    uint16_t offset;
+    uint8_t  field_size;
+    uint8_t  value_type;
+} UploadParamDesc_t;
+
+static const UploadParamDesc_t s_upload_table[] = {
+#define X(name, id, field, vtype, dflag, minv, maxv, cli) \
+    { (uint16_t)(id), (uint16_t)offsetof(ControllerConfig_t, field), \
+      (uint8_t)sizeof(((ControllerConfig_t *)0)->field), (uint8_t)(vtype) },
+    FOC_PARAM_LIST(X)
+#undef X
+};
+
+bool SlaveDriver_UploadProfile(SlaveRole_t role, const ControllerConfig_t *p, uint32_t timeout_ms)
 {
     if (role >= NUM_SLAVES || p == NULL)
     {
         return false;
     }
 
-    CAN_ParamStatus_t st;
-    #define SEND_U32(id, val)   do { st = SlaveDriver_SetParamU32(role, (id), (val), false, timeout_ms); if (st != CAN_PARAM_OK) { printf("Upload FAIL at 0x%04X (status=%u)\r\n", (unsigned int)(id), (unsigned int)st); return false; } } while (0)
-    #define SEND_FLT(id, val)   do { st = SlaveDriver_SetParamFloat(role, (id), (val), false, timeout_ms); if (st != CAN_PARAM_OK) { printf("Upload FAIL at 0x%04X (status=%u)\r\n", (unsigned int)(id), (unsigned int)st); return false; } } while (0)
-    #define SEND_BOOL(id, val)  do { st = SlaveDriver_SetParamBool(role, (id), (val), false, timeout_ms); if (st != CAN_PARAM_OK) { printf("Upload FAIL at 0x%04X (status=%u)\r\n", (unsigned int)(id), (unsigned int)st); return false; } } while (0)
+    for (size_t i = 0; i < sizeof(s_upload_table) / sizeof(s_upload_table[0]); i++)
+    {
+        const UploadParamDesc_t *d = &s_upload_table[i];
+        const uint8_t *field_ptr = ((const uint8_t *)p) + d->offset;
+        CAN_ParamStatus_t st = CAN_PARAM_ERR_TYPE;
 
-    /* Motor & Encoder */
-    SEND_U32(CAN_PARAM_ENCODER_TYPE,          p->encoder_type);
-    SEND_U32(CAN_PARAM_MOTOR_POLE_PAIRS,      p->pole_pairs);
-    SEND_FLT(CAN_PARAM_MOTOR_KT,              p->torque_constant_kt);
-    SEND_FLT(CAN_PARAM_MOTOR_KV,              p->velocity_constant_kv);
-    SEND_FLT(CAN_PARAM_MOTOR_ALIGN_VOLTAGE,   p->align_voltage);
+        if (d->value_type == (uint8_t)CAN_PARAM_FLOAT)
+        {
+            float fval = 0.0f;
+            memcpy(&fval, field_ptr, sizeof(float));
+            st = SlaveDriver_SetParamFloat(role, (CAN_ParamId_t)d->param_id, fval, false, timeout_ms);
+        }
+        else if (d->value_type == (uint8_t)CAN_PARAM_UINT32)
+        {
+            uint32_t uval = 0;
+            if (d->field_size == 1)
+            {
+                uval = *field_ptr;
+            }
+            else if (d->field_size == 2)
+            {
+                uint16_t h = 0;
+                memcpy(&h, field_ptr, 2);
+                uval = h;
+            }
+            else
+            {
+                memcpy(&uval, field_ptr, 4);
+            }
+            st = SlaveDriver_SetParamU32(role, (CAN_ParamId_t)d->param_id, uval, false, timeout_ms);
+        }
+        else if (d->value_type == (uint8_t)CAN_PARAM_BOOL)
+        {
+            bool bval = false;
+            memcpy(&bval, field_ptr, sizeof(bool));
+            st = SlaveDriver_SetParamBool(role, (CAN_ParamId_t)d->param_id, bval, false, timeout_ms);
+        }
 
-    /* Control Gains */
-    SEND_FLT(CAN_PARAM_GAIN_KP_ID,            p->kp_id);
-    SEND_FLT(CAN_PARAM_GAIN_KI_ID,            p->ki_id);
-    SEND_FLT(CAN_PARAM_GAIN_KP_IQ,            p->kp_iq);
-    SEND_FLT(CAN_PARAM_GAIN_KI_IQ,            p->ki_iq);
-    SEND_FLT(CAN_PARAM_GAIN_KP_SPEED,         p->kp_speed);
-    SEND_FLT(CAN_PARAM_GAIN_KI_SPEED,         p->ki_speed);
-    SEND_FLT(CAN_PARAM_GAIN_KP_POS,           p->kp_pos);
-    SEND_FLT(CAN_PARAM_GAIN_KI_POS,           p->ki_pos);
-    SEND_FLT(CAN_PARAM_GAIN_POS_LIMIT_RAD_S,  p->pos_limit_rad_s);
-    SEND_FLT(CAN_PARAM_GAIN_KP_FW,            p->kp_fw);
-    SEND_FLT(CAN_PARAM_GAIN_KI_FW,            p->ki_fw);
-    SEND_FLT(CAN_PARAM_GAIN_LIMIT_FW,         p->limit_fw);
+        if (st != CAN_PARAM_OK)
+        {
+            printf("Upload FAIL at 0x%04X (status=%u)\r\n", (unsigned int)d->param_id, (unsigned int)st);
+            return false;
+        }
+    }
 
-    /* Limits */
-    SEND_FLT(CAN_PARAM_LIMIT_VOLTAGE_SUPPLY,  p->voltage_supply);
-    SEND_FLT(CAN_PARAM_LIMIT_OVERVOLTAGE,     p->overvoltage_threshold);
-    SEND_FLT(CAN_PARAM_LIMIT_UNDERVOLTAGE,    p->undervoltage_threshold);
-    SEND_FLT(CAN_PARAM_LIMIT_CURRENT_A,       p->current_limit_A);
-    SEND_FLT(CAN_PARAM_LIMIT_SPEED_RPM,       p->speed_limit_rpm);
-    SEND_FLT(CAN_PARAM_LIMIT_MOTOR_MAX_TEMP,  p->motor_max_temp_c);
-    SEND_FLT(CAN_PARAM_LIMIT_MOSFET_MAX_TEMP, p->mosfet_max_temp_c);
-
-    /* Brake Chopper */
-    SEND_BOOL(CAN_PARAM_BRAKE_ENABLED,        p->brake_enabled);
-    SEND_FLT(CAN_PARAM_BRAKE_DUTY_MAX,        p->brake_duty_max);
-    SEND_FLT(CAN_PARAM_BRAKE_V_ON,            p->brake_v_on);
-    SEND_FLT(CAN_PARAM_BRAKE_V_TARGET,        p->brake_v_target);
-    SEND_FLT(CAN_PARAM_BRAKE_V_OFF,           p->brake_v_off);
-    SEND_FLT(CAN_PARAM_BRAKE_TEMP_MAX_TRIP,   p->brake_temp_max_trip);
-    SEND_FLT(CAN_PARAM_BRAKE_TEMP_HYST,       p->brake_temp_hyst);
-    SEND_FLT(CAN_PARAM_BRAKE_KP,              p->brake_kp);
-    SEND_FLT(CAN_PARAM_BRAKE_KI,              p->brake_ki);
-    SEND_FLT(CAN_PARAM_BRAKE_R_OHM,           p->brake_r_ohm);
-
-    /* DRV8353 Driver */
-    SEND_U32(CAN_PARAM_DRV_CSA_GAIN,          p->drv_csa_gain);
-    SEND_U32(CAN_PARAM_DRV_IDRIVEP_HS,        p->drv_idrivep_hs);
-    SEND_U32(CAN_PARAM_DRV_IDRIVEN_HS,        p->drv_idriven_hs);
-    SEND_U32(CAN_PARAM_DRV_IDRIVEP_LS,        p->drv_idrivep_ls);
-    SEND_U32(CAN_PARAM_DRV_IDRIVEN_LS,        p->drv_idriven_ls);
-    SEND_U32(CAN_PARAM_DRV_DRIVE_TIME,        p->drv_drive_time);
-    SEND_U32(CAN_PARAM_DRV_DEAD_TIME,         p->drv_dead_time);
-    SEND_U32(CAN_PARAM_DRV_OCP_LEVEL,         p->drv_ocp_level);
-    SEND_U32(CAN_PARAM_DRV_OCP_MODE,          p->drv_ocp_mode);
-    SEND_U32(CAN_PARAM_DRV_OCP_DEG,           p->drv_ocp_deg);
-
-    #undef SEND_U32
-    #undef SEND_FLT
-    #undef SEND_BOOL
-
-    st = SlaveDriver_ApplyConfig(role, timeout_ms);
+    CAN_ParamStatus_t st = SlaveDriver_ApplyConfig(role, timeout_ms);
     if (st != CAN_PARAM_OK)
     {
         printf("Upload FAIL at APPLY (status=%u)\r\n", (unsigned int)st);

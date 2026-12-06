@@ -294,6 +294,8 @@ void CAN_Master_Send_Limits(uint8_t target_node_id, uint16_t speed_limit, uint16
  */
 void CAN_Master_Send_TorqueLimit(uint8_t target_node_id, float torque_limit);
 
+void CAN_Master_Send_WatchdogTimeout(uint8_t target_node_id, uint16_t timeout_ms);
+
 void CAN_Master_Send_SetParam(uint8_t target_node_id, uint16_t param_id, uint8_t value_type, uint8_t flags, const uint8_t value[4]);
 void CAN_Master_Send_GetParam(uint8_t target_node_id, uint16_t param_id);
 void CAN_Master_Send_ConfigCmd(uint8_t target_node_id, uint8_t cmd);

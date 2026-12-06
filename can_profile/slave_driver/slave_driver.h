@@ -5,22 +5,14 @@
 #define INC_SLAVE_DRIVER_H_
 
 #include "can_interface.h" // Dla enumów stanów i trybów
+#include "robot_topology.h"
+#include "node_profiles.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include "FreeRTOS.h"
 #include "task.h"
 
-/**
- * @brief Definicja logicznych ról dla każdego silnika w robocie.
- */
-typedef enum
-{
-    FLYWHEEL, // Koło zamachowe
-    // MOTOR_LEFT,
-    // MOTOR_RIGHT,
-    DRIVE_WHEEL,
-    NUM_SLAVES // Liczba Slave'ów
-} SlaveRole_t;
+/* SlaveRole_t oraz SLAVE_NODE_IDS[] są zdefiniowane w motor_driver_config/robot_topology.h */
 
 /**
  * @brief Struktura przechowująca stan wewnętrzny Slave'a.
@@ -185,7 +177,7 @@ CAN_ParamStatus_t SlaveDriver_LoadDefaultConfig(SlaveRole_t role, uint32_t timeo
  * @brief Wysyła pełny profil konfiguracyjny do wybranego Slave'a i wywołuje APPLY.
  * @return true jeśli wszystkie parametry i APPLY zakończyły się statusem CAN_PARAM_OK.
  */
-bool SlaveDriver_UploadProfile(SlaveRole_t role, const CAN_SlaveProfile_t *profile, uint32_t timeout_ms);
+bool SlaveDriver_UploadProfile(SlaveRole_t role, const ControllerConfig_t *profile, uint32_t timeout_ms);
 
 #endif /* INC_SLAVE_DRIVER_H_ */
 
