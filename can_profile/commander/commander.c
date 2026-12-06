@@ -47,22 +47,25 @@ static void prv_print_profiles(void)
     }
 }
 
-static void prv_handle_upload_cmd(char *arg1, char *arg2)
+static void prv_handle_upload_cmd(char *arg1, char *arg2, char *arg3)
 {
     if (arg1 == NULL || prv_streq_nocase(arg1, "list")) {
         prv_print_profiles();
-        printf("Usage: U <profile_name>  OR  U <id> <profile_name>\r\n");
+        printf("Usage: U <profile> [save]  OR  U <id> <profile> [save]\r\n");
         return;
     }
 
     uint8_t target_id = 0;
     const char *profile_name = NULL;
+    bool save_to_flash = false;
 
     if (isdigit((unsigned char)arg1[0]) && arg2 != NULL) {
         target_id = (uint8_t)atoi(arg1);
         profile_name = arg2;
+        save_to_flash = (arg3 != NULL && prv_streq_nocase(arg3, "save"));
     } else {
         profile_name = arg1;
+        save_to_flash = (arg2 != NULL && prv_streq_nocase(arg2, "save"));
     }
 
     const ControllerConfig_t *profile = NodeProfiles_FindByName(profile_name);
@@ -104,6 +107,18 @@ static void prv_handle_upload_cmd(char *arg1, char *arg2)
                      (fabsf(curr_lim - profile->limits.current_limit_A) < 0.05f);
         printf("Verify: %s | poles=%lu, kp_iq=%.4f, I_lim=%.2f A, align_v=%.2f V\r\n",
                match ? "PASS" : "FAIL", (unsigned long)poles, kp_iq, curr_lim, align_v);
+
+        if (save_to_flash) {
+            if (match) {
+                CAN_ParamStatus_t save_st = SlaveDriver_SaveConfig(role, 500);
+                printf("SaveToFlash (ID %u): %s (status=%u)\r\n",
+                       (unsigned int)target_id,
+                       (save_st == CAN_PARAM_OK) ? "OK" : "FAIL",
+                       (unsigned int)save_st);
+            } else {
+                printf("SaveToFlash skipped: verification FAILED!\r\n");
+            }
+        }
     }
 }
 
@@ -134,8 +149,9 @@ void Commander_Init(void* huart_void) {
     printf(" W <id> <timeout_ms>        (Set Watchdog Timeout in ms, 0 to disable)\r\n");
     printf(" G <id> <param_hex>         (Get float param, e.g., G 2 0x0202)\r\n");
     printf(" M <id> <param_hex> <val>   (Set float param + Apply, e.g., M 2 0x0303 12.0)\r\n");
-    printf(" U <profile> | U <id> <prof> (Upload profile, 'U list' to show profiles)\r\n");
-    printf(" D <id>                     (Load default config on Slave)\r\n");
+    printf(" U <prof> [save] | U <id> <prof> [save] (Upload profile, optional save to Flash)\r\n");
+    printf(" P <id>                     (Persist / Save full config to Flash on Slave)\r\n");
+    printf(" D <id>                     (Load default config & erase Flash on Slave)\r\n");
     printf("> ");
 }
 
@@ -161,11 +177,12 @@ static void process_command(char* cmd) {
     }
     char command_char = token[0];
 
-    // Komenda 'U' obsługuje U <profile_name>, U <id> <profile_name> oraz U list
+    // Komenda 'U' obsługuje U <profile> [save], U <id> <profile> [save] oraz U list
     if (command_char == 'U' || command_char == 'u') {
         char* arg1 = strtok(NULL, " ");
         char* arg2 = strtok(NULL, " ");
-        prv_handle_upload_cmd(arg1, arg2);
+        char* arg3 = strtok(NULL, " ");
+        prv_handle_upload_cmd(arg1, arg2, arg3);
         return;
     }
 
@@ -173,7 +190,7 @@ static void process_command(char* cmd) {
     char* id_str = strtok(NULL, " ");
     if (id_str == NULL) {
         // Wyjątek dla komend, które mogłyby nie wymagać ID w przyszłości
-        if (strchr("xbsvtcrafkwgmudXBSVTCRAFKWGMUD", command_char)) {
+        if (strchr("xbsvtcrafkwgmudpXBSVTCRAFKWGMUDP", command_char)) {
              printf("Error: Missing slave ID for command '%c'\r\n", command_char);
         } else {
              printf("Error: Unknown command or missing arguments\r\n");
@@ -321,10 +338,16 @@ static void process_command(char* cmd) {
             printf("CMD: Set Param 0x%04X (ID %d) = %.5f -> status=%u\r\n", param_id, slave_id, val, (unsigned int)st);
             break;
         }
+        case 'P':
+        case 'p': {
+            CAN_ParamStatus_t st = SlaveDriver_SaveConfig(slave_role, 500);
+            printf("CMD: SaveConfig to Flash (ID %d) -> status=%u\r\n", slave_id, (unsigned int)st);
+            break;
+        }
         case 'D':
         case 'd': {
-            CAN_ParamStatus_t st = SlaveDriver_LoadDefaultConfig(slave_role, 100);
-            printf("CMD: LoadDefaultConfig (ID %d) -> status=%u\r\n", slave_id, (unsigned int)st);
+            CAN_ParamStatus_t st = SlaveDriver_LoadDefaultConfig(slave_role, 500);
+            printf("CMD: LoadDefaultConfig + Erase Flash (ID %d) -> status=%u\r\n", slave_id, (unsigned int)st);
             break;
         }
         default:

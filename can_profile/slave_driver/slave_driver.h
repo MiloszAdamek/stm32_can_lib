@@ -172,6 +172,7 @@ CAN_ParamStatus_t SlaveDriver_GetParamU32(SlaveRole_t role, CAN_ParamId_t param_
 
 CAN_ParamStatus_t SlaveDriver_ApplyConfig(SlaveRole_t role, uint32_t timeout_ms);
 CAN_ParamStatus_t SlaveDriver_LoadDefaultConfig(SlaveRole_t role, uint32_t timeout_ms);
+CAN_ParamStatus_t SlaveDriver_SaveConfig(SlaveRole_t role, uint32_t timeout_ms);
 
 /**
  * @brief Wysyła pełny profil konfiguracyjny do wybranego Slave'a i wywołuje APPLY.

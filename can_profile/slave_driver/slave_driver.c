@@ -438,6 +438,22 @@ CAN_ParamStatus_t SlaveDriver_LoadDefaultConfig(SlaveRole_t role, uint32_t timeo
     return st;
 }
 
+CAN_ParamStatus_t SlaveDriver_SaveConfig(SlaveRole_t role, uint32_t timeout_ms)
+{
+    if (role >= NUM_SLAVES) return CAN_PARAM_ERR_INVALID_ID;
+    uint8_t node_id = SLAVE_NODE_IDS[role];
+
+    CAN_ParamStatus_t st = CAN_PARAM_ERR_TIMEOUT;
+    for (int attempt = 0; attempt < PARAM_TX_RETRIES; attempt++)
+    {
+        prv_arm_param_wait(node_id, (uint16_t)CAN_CONFIG_CMD_SAVE_FLASH);
+        CAN_Master_Send_ConfigCmd(node_id, CAN_CONFIG_CMD_SAVE_FLASH);
+        st = prv_wait_param_response(node_id, (uint16_t)CAN_CONFIG_CMD_SAVE_FLASH, timeout_ms, NULL);
+        if (st != CAN_PARAM_ERR_TIMEOUT) break;
+    }
+    return st;
+}
+
 typedef struct
 {
     uint16_t param_id;
