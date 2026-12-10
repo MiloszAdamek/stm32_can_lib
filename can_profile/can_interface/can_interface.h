@@ -60,6 +60,7 @@ typedef enum
     DRV_GET_PARAM = 0x1A,
     DRV_PARAM_RESPONSE = 0x1B,
     DRV_CONFIG_CMD = 0x1C,
+    DRV_SET_INPUT_TORQUE_NM = 0x1D,
 } ODrive_CAN_Commands_t;
 
 /**
@@ -151,7 +152,7 @@ void enableTerminator(bool enable);
  * @param data Wskaźnik do bufora z danymi
  * @param len Długość danych
  */
-void send_can_frame(uint32_t can_id, uint8_t *data, uint8_t len);
+HAL_StatusTypeDef send_can_frame(uint32_t can_id, const void *data, uint8_t len);
 
 // --- API dla trybu SLAVE ---
 #if defined(DEVICE_IS_SLAVE)
@@ -192,6 +193,7 @@ typedef struct
     void (*set_param)(uint16_t param_id, uint8_t value_type, uint8_t flags, const uint8_t value[4]);
     void (*get_param)(uint16_t param_id);
     void (*config_cmd)(uint8_t cmd);
+    void (*set_torque_nm)(float nm);
 } CAN_Slave_Callbacks_t;
 
 /**
@@ -226,7 +228,7 @@ void CAN_Slave_RegisterCallbacks(const CAN_Slave_Callbacks_t *callbacks);
  * @brief (MASTER) Inicjalizuje peryferium CAN w trybie Master.
  *        Konfiguruje filtr tak, aby akceptował wszystkie przychodzące ramki.
  */
-void CAN_Master_Init(void);
+HAL_StatusTypeDef CAN_Master_Init(void);
 
 /**
  * @brief (MASTER) Rejestruje funkcję zwrotną (callback) do obsługi odebranych ramek.
@@ -239,7 +241,7 @@ void CAN_Master_SetRxCallback(CAN_Master_Rx_Callback_t callback);
  * @param target_node_id ID węzła docelowego.
  * @param state Wartość stanu z enum ODrive_Axis_State_t.
  */
-void CAN_Master_Send_State(uint8_t target_node_id, int32_t state);
+HAL_StatusTypeDef CAN_Master_Send_State(uint8_t target_node_id, int32_t state);
 
 /**
  * @brief (MASTER) Ustawia docelowy moment obrotowy.
@@ -247,13 +249,14 @@ void CAN_Master_Send_State(uint8_t target_node_id, int32_t state);
  * @param torque Moment obrotowy w [A].
  */
 void CAN_Master_Send_Torque(uint8_t target_node_id, float torque);
+HAL_StatusTypeDef CAN_Master_Send_TorqueNm(uint8_t target_node_id, float torque_nm);
 
 /**
  * @brief (MASTER) Ustawia docelową prędkość.
  * @param target_node_id ID węzła docelowego.
  * @param velocity Prędkość w [RPM].
  */
-void CAN_Master_Send_Velocity(uint8_t target_node_id, float velocity);
+HAL_StatusTypeDef CAN_Master_Send_Velocity(uint8_t target_node_id, float velocity);
 
 /**
  * @brief (MASTER) Ustawia tryby sterowania.
@@ -267,19 +270,19 @@ void CAN_Master_Send_Modes(uint8_t target_node_id, int32_t control_mode, int32_t
  * @brief (MASTER) Wysyła komendę restartu do węzła.
  * @param target_node_id ID węzła docelowego.
  */
-void CAN_Master_Send_Reboot(uint8_t target_node_id);
+HAL_StatusTypeDef CAN_Master_Send_Reboot(uint8_t target_node_id);
 
 /**
  * @brief (MASTER) Wysyła komendę kasowania błędów do węzła.
  * @param target_node_id ID węzła docelowego.
  */
-void CAN_Master_Send_Clear_Errors(uint8_t target_node_id);
+HAL_StatusTypeDef CAN_Master_Send_Clear_Errors(uint8_t target_node_id);
 
 /**
  * @brief (MASTER) Ustawia parametr Slave'a - częstotliwosc wysyłania ramek heartbeat i telemetry
  * @param target_node_id ID węzła docelowego.
  */
-void CAN_Master_Send_HeartbeatFreq(uint8_t target_node_id, uint16_t heartbeat_freq, uint16_t telemetry_freq);
+HAL_StatusTypeDef CAN_Master_Send_HeartbeatFreq(uint8_t target_node_id, uint16_t heartbeat_freq, uint16_t telemetry_freq);
 
 /**
  * @brief (MASTER) Ustawia parametr Slave'a - limit predkosci i momentu
@@ -292,7 +295,7 @@ void CAN_Master_Send_Limits(uint8_t target_node_id, uint16_t speed_limit, uint16
  * @param target_node_id ID węzła docelowego.
  * @param torque_limit Limit momentu w [A].
  */
-void CAN_Master_Send_TorqueLimit(uint8_t target_node_id, float torque_limit);
+HAL_StatusTypeDef CAN_Master_Send_TorqueLimit(uint8_t target_node_id, float torque_limit);
 
 void CAN_Master_Send_WatchdogTimeout(uint8_t target_node_id, uint16_t timeout_ms);
 

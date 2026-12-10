@@ -18,7 +18,7 @@ void CAN_Wrapper_RegisterRxCallback(CAN_RxCallback_t callback)
     g_rx_callback = callback;
 }
 
-void CAN_Wrapper_ConfigFilter_ODrive(uint32_t node_id)
+HAL_StatusTypeDef CAN_Wrapper_ConfigFilter_ODrive(uint32_t node_id)
 {
     FDCAN_FilterTypeDef sFilterConfig;
     sFilterConfig.IdType = FDCAN_STANDARD_ID;
@@ -28,13 +28,10 @@ void CAN_Wrapper_ConfigFilter_ODrive(uint32_t node_id)
     sFilterConfig.FilterID1 = (node_id << 5); // ID do porównania
     sFilterConfig.FilterID2 = (0x3F << 5);    // Maska na bity Node ID (bity 10..5)
 
-    if (HAL_FDCAN_ConfigFilter((FDCAN_HandleTypeDef *)hcan_ptr, &sFilterConfig) != HAL_OK)
-    {
-        Error_Handler();
-    }
+    return HAL_FDCAN_ConfigFilter((FDCAN_HandleTypeDef *)hcan_ptr, &sFilterConfig);
 }
 
-void CAN_Wrapper_ConfigFilter_AcceptAll(void)
+HAL_StatusTypeDef CAN_Wrapper_ConfigFilter_AcceptAll(void)
 {
     FDCAN_FilterTypeDef sFilterConfig;
     sFilterConfig.IdType = FDCAN_STANDARD_ID;
@@ -44,10 +41,7 @@ void CAN_Wrapper_ConfigFilter_AcceptAll(void)
     sFilterConfig.FilterID1 = 0x0;
     sFilterConfig.FilterID2 = 0x0; // Maska 0 = akceptuj wszystko
 
-    if (HAL_FDCAN_ConfigFilter((FDCAN_HandleTypeDef *)hcan_ptr, &sFilterConfig) != HAL_OK)
-    {
-        Error_Handler();
-    }
+    return HAL_FDCAN_ConfigFilter((FDCAN_HandleTypeDef *)hcan_ptr, &sFilterConfig);
 }
 
 HAL_StatusTypeDef CAN_Wrapper_Start(void)
@@ -56,7 +50,10 @@ HAL_StatusTypeDef CAN_Wrapper_Start(void)
     {
         return HAL_ERROR;
     }
-    return HAL_FDCAN_ActivateNotification((FDCAN_HandleTypeDef *)hcan_ptr, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0);
+    HAL_StatusTypeDef status = HAL_FDCAN_ActivateNotification(hcan_ptr, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0);
+    if (status != HAL_OK)
+        HAL_FDCAN_Stop(hcan_ptr);
+    return status;
 }
 
 // HAL_StatusTypeDef CAN_Wrapper_Transmit(CAN_Wrapper_TxHeader_t *pHeader, uint8_t *pData)
@@ -143,12 +140,15 @@ HAL_StatusTypeDef CAN_Wrapper_Transmit(CAN_Wrapper_TxHeader_t *pHeader, uint8_t 
     FDCAN_ProtocolStatusTypeDef ProtocolStatus;
 
     // 1. Sprawdzenie stanu Bus-Off
-    HAL_FDCAN_GetProtocolStatus(hfdcan, &ProtocolStatus);
+    if (!hfdcan || HAL_FDCAN_GetProtocolStatus(hfdcan, &ProtocolStatus) != HAL_OK)
+        return HAL_ERROR;
     if (ProtocolStatus.BusOff)
     {
         // Pełna synchronizacja stanu HAL zamiast samego czyszczenia bitu
+#if defined(DEVICE_IS_SLAVE)
         HAL_FDCAN_Stop(hfdcan);
         HAL_FDCAN_Start(hfdcan);
+#endif
         return HAL_ERROR;
     }
 
@@ -159,8 +159,7 @@ HAL_StatusTypeDef CAN_Wrapper_Transmit(CAN_Wrapper_TxHeader_t *pHeader, uint8_t 
         TxHeader.IdType = FDCAN_STANDARD_ID;
         TxHeader.TxFrameType = FDCAN_DATA_FRAME;
         
-        // Czyste przekazanie wartości (działa dzięki Twojej łatce w HAL)
-        TxHeader.DataLength = pHeader->DataLength;
+        TxHeader.DataLength = pHeader->DataLength * FDCAN_DLC_BYTES_1;
 
         TxHeader.ErrorStateIndicator = FDCAN_ESI_ACTIVE;
         TxHeader.BitRateSwitch = FDCAN_BRS_OFF;
@@ -184,7 +183,7 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
     if ((RxFifo0ITs & FDCAN_IT_RX_FIFO0_NEW_MESSAGE) != 0)
     {
         FDCAN_RxHeaderTypeDef RxHeader;
-        uint8_t RxData[8] = {0}; // Zabezpieczenie pamięci
+        uint8_t RxData[64]; /* HAL copies the payload before validation. */
 
         // Pętla drenująca - opróżnia całe FIFO z oczekujących ramek falownika
         while (HAL_FDCAN_GetRxFifoFillLevel(hfdcan, FDCAN_RX_FIFO0) > 0)
@@ -193,11 +192,14 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
             {
                 if (g_rx_callback && 
                     RxHeader.IdType == FDCAN_STANDARD_ID && 
-                    RxHeader.RxFrameType == FDCAN_DATA_FRAME)
+                    RxHeader.RxFrameType == FDCAN_DATA_FRAME &&
+                    RxHeader.FDFormat == FDCAN_CLASSIC_CAN &&
+                    RxHeader.DataLength <= FDCAN_DLC_BYTES_8 &&
+                    RxHeader.DataLength % FDCAN_DLC_BYTES_1 == 0)
                 {
                     CAN_Wrapper_RxHeader_t wrapperHeader;
                     wrapperHeader.Identifier = RxHeader.Identifier;
-                    wrapperHeader.DataLength = RxHeader.DataLength;
+                    wrapperHeader.DataLength = RxHeader.DataLength / FDCAN_DLC_BYTES_1;
 
                     g_rx_callback(&wrapperHeader, RxData);
                 }

@@ -10,13 +10,15 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdbool.h>
+#include <math.h>
 
 /* SLAVE_NODE_IDS[NUM_SLAVES] jest zdefiniowane w motor_driver_config/robot_topology.c */
 
 // Przechowuje stan Slave'ów
 static volatile SlaveState_t g_slave_states[NUM_SLAVES];
 
-extern TaskHandle_t task_slave_monitor_handle;
+__weak TaskHandle_t task_slave_monitor_handle;
+static uint32_t pending_stops;
 
 // Synchronizacja odpowiedzi na DRV_SET_PARAM / DRV_GET_PARAM / DRV_CONFIG_CMD
 typedef struct
@@ -37,6 +39,8 @@ static volatile uint16_t g_param_expected_id = 0;
 // Callback do odbioru ramek od Slave'ów
 static void internal_rx_callback(const CAN_Wrapper_RxHeader_t *pHeader, const uint8_t *pData)
 {
+    if (pHeader->DataLength != 8) return;
+
     uint32_t node_id = pHeader->Identifier >> 5;
     uint32_t cmd_id = pHeader->Identifier & 0x1F;
 
@@ -47,10 +51,12 @@ static void internal_rx_callback(const CAN_Wrapper_RxHeader_t *pHeader, const ui
             switch (cmd_id)
             {
             case ODRIVE_HEARTBEAT_MESSAGE:
+            {
                 memcpy((void *)&g_slave_states[role].axis_state, &pData[0], sizeof(uint16_t));
                 memcpy((void *)&g_slave_states[role].axis_error, &pData[2], sizeof(uint16_t));
                 memcpy((void *)&g_slave_states[role].occurred_faults, &pData[4], sizeof(uint16_t));
                 memcpy((void *)&g_slave_states[role].motor_power_watt, &pData[6], sizeof(uint16_t));
+                g_slave_states[role].heartbeat_seen = true;
                 g_slave_states[role].last_heartbeat_tick = HAL_GetTick();
 
                 // printf("CAN RX, Node ID: %d Heartbeat - State: %u, Error: 0x%X, Occurred fault: 0x%X, Motor Power: %u W\r\n",
@@ -69,17 +75,21 @@ static void internal_rx_callback(const CAN_Wrapper_RxHeader_t *pHeader, const ui
                 }
 
                 break;
+            }
             case ODRIVE_GET_ENCODER_ESTIMATES:
-                memcpy((void *)&g_slave_states[role].pos_estimate, &pData[0], sizeof(float)); // Odczyt pozycji w Rev
-                memcpy((void *)&g_slave_states[role].vel_estimate, &pData[4], sizeof(float)); // Odczyt prędkości w Rev/s
-
-                float vel_rpm = g_slave_states[role].vel_estimate;
-                float pos_deg = g_slave_states[role].pos_estimate;
-
-                // printf("CAN RX, Node ID: %d Velocity -> %.2f RPM\r\n", (int)node_id, vel_rpm);
-                // printf("CAN RX, Node ID: %d Position -> %.2f Rev\r\n", (int)node_id, pos_deg);
-
+            {
+                float position_rev, velocity_rpm;
+                memcpy(&position_rev, &pData[0], sizeof(float));
+                memcpy(&velocity_rpm, &pData[4], sizeof(float));
+                if (isfinite(position_rev) && isfinite(velocity_rpm))
+                {
+                    g_slave_states[role].pos_estimate = position_rev;
+                    g_slave_states[role].vel_estimate = velocity_rpm;
+                    g_slave_states[role].last_encoder_tick = HAL_GetTick();
+                    g_slave_states[role].encoder_seen = true;
+                }
                 break;
+            }
             case DRV_PARAM_RESPONSE:
             {
                 uint16_t resp_param_id = 0;
@@ -110,65 +120,103 @@ static void internal_rx_callback(const CAN_Wrapper_RxHeader_t *pHeader, const ui
 
 // --- Publiczne API ---
 
-void SlaveDriver_Init(void *hcan_void)
+HAL_StatusTypeDef SlaveDriver_Init(void *hcan_void)
 {
     if (hcan_void == NULL)
-    {
-        Error_Handler();
-    }
+        return HAL_ERROR;
 
+    pending_stops = 0;
+    memset((void *)g_slave_states, 0, sizeof(g_slave_states));
     CAN_Wrapper_Init(hcan_void);
-
-    CAN_Master_Init();
     CAN_Master_SetRxCallback(internal_rx_callback);
+    return CAN_Master_Init();
 }
 
-void SlaveDriver_Reboot(SlaveRole_t role)
+HAL_StatusTypeDef SlaveDriver_Reboot(SlaveRole_t role)
 {
-    if (role < NUM_SLAVES)
-    {
-        CAN_Master_Send_Reboot(SLAVE_NODE_IDS[role]);
-    }
-};
+    if ((unsigned)role < NUM_SLAVES)
+        return CAN_Master_Send_Reboot(SLAVE_NODE_IDS[role]);
+    return HAL_ERROR;
+}
 
-void SlaveDriver_SetVelocity(SlaveRole_t role, float velocity)
+HAL_StatusTypeDef SlaveDriver_SetVelocity(SlaveRole_t role, float velocity)
 {
-    if (role < NUM_SLAVES)
-    {
-        CAN_Master_Send_Velocity(SLAVE_NODE_IDS[role], velocity);
-    }
+    if ((unsigned)role < NUM_SLAVES)
+        return CAN_Master_Send_Velocity(SLAVE_NODE_IDS[role], velocity);
+    return HAL_ERROR;
 }
 
 void SlaveDriver_SetTorque(SlaveRole_t role, float torque)
 {
-    if (role < NUM_SLAVES)
+    if ((unsigned)role < NUM_SLAVES)
     {
         CAN_Master_Send_Torque(SLAVE_NODE_IDS[role], torque);
     }
 }
 
-void SlaveDriver_SetTorqueLimit(SlaveRole_t role, float torque_limit)
+HAL_StatusTypeDef SlaveDriver_SetTorqueNm(SlaveRole_t role, float torque_nm)
 {
-    if (role < NUM_SLAVES)
-    {
-        CAN_Master_Send_TorqueLimit(SLAVE_NODE_IDS[role], torque_limit);
-    }
+    if ((unsigned)role < NUM_SLAVES)
+        return CAN_Master_Send_TorqueNm(SLAVE_NODE_IDS[role], torque_nm);
+    return HAL_ERROR;
+}
+
+HAL_StatusTypeDef SlaveDriver_RequestStop(SlaveRole_t role)
+{
+    if ((unsigned)role >= NUM_SLAVES) return HAL_ERROR;
+
+    taskENTER_CRITICAL();
+    HAL_StatusTypeDef status = CAN_Master_Send_State(SLAVE_NODE_IDS[role], AXIS_STATE_IDLE);
+    if (status == HAL_OK)
+        pending_stops &= ~(UINT32_C(1) << role);
+    else
+        pending_stops |= UINT32_C(1) << role;
+    taskEXIT_CRITICAL();
+    return status;
+}
+
+bool SlaveDriver_StopPending(SlaveRole_t role)
+{
+    return (unsigned)role < NUM_SLAVES && (pending_stops & (UINT32_C(1) << role));
+}
+
+void SlaveDriver_RetryStops(void)
+{
+    taskENTER_CRITICAL();
+    for (SlaveRole_t role = 0; role < NUM_SLAVES; ++role)
+        if (SlaveDriver_StopPending(role))
+            SlaveDriver_RequestStop(role);
+    taskEXIT_CRITICAL();
+}
+
+void SlaveDriver_ResetFeedback(SlaveRole_t role)
+{
+    if ((unsigned)role >= NUM_SLAVES) return;
+    taskENTER_CRITICAL();
+    g_slave_states[role] = (SlaveState_t){0};
+    taskEXIT_CRITICAL();
+}
+
+HAL_StatusTypeDef SlaveDriver_SetTorqueLimit(SlaveRole_t role, float torque_limit)
+{
+    if ((unsigned)role < NUM_SLAVES)
+        return CAN_Master_Send_TorqueLimit(SLAVE_NODE_IDS[role], torque_limit);
+    return HAL_ERROR;
 }
 
 void SlaveDriver_SetState(SlaveRole_t role, ODrive_Axis_State_t state)
 {
-    if (role < NUM_SLAVES)
+    if ((unsigned)role < NUM_SLAVES)
     {
         CAN_Master_Send_State(SLAVE_NODE_IDS[role], state);
     }
 }
 
-void SlaveDriver_ClearErrors(SlaveRole_t role)
+HAL_StatusTypeDef SlaveDriver_ClearErrors(SlaveRole_t role)
 {
-    if (role < NUM_SLAVES)
-    {
-        CAN_Master_Send_Clear_Errors(SLAVE_NODE_IDS[role]);
-    }
+    if ((unsigned)role < NUM_SLAVES)
+        return CAN_Master_Send_Clear_Errors(SLAVE_NODE_IDS[role]);
+    return HAL_ERROR;
 }
 
 // float SlaveDriver_GetVelocity(SlaveRole_t role) {
@@ -201,17 +249,16 @@ void SlaveDriver_ClearErrors(SlaveRole_t role)
 //     return 0;
 // }
 
-void SlaveDriver_SetHeartbeatFreq(SlaveRole_t role, uint16_t heartbeat_freq, uint16_t telemetry_freq)
+HAL_StatusTypeDef SlaveDriver_SetHeartbeatFreq(SlaveRole_t role, uint16_t heartbeat_freq, uint16_t telemetry_freq)
 {
-    if (role < NUM_SLAVES)
-    {
-        CAN_Master_Send_HeartbeatFreq(SLAVE_NODE_IDS[role], heartbeat_freq, telemetry_freq);
-    }
+    if ((unsigned)role < NUM_SLAVES)
+        return CAN_Master_Send_HeartbeatFreq(SLAVE_NODE_IDS[role], heartbeat_freq, telemetry_freq);
+    return HAL_ERROR;
 }
 
 void SlaveDriver_SetWatchdogTimeout(SlaveRole_t role, uint16_t timeout_ms)
 {
-    if (role < NUM_SLAVES)
+    if ((unsigned)role < NUM_SLAVES)
     {
         CAN_Master_Send_WatchdogTimeout(SLAVE_NODE_IDS[role], timeout_ms);
     }
@@ -219,16 +266,14 @@ void SlaveDriver_SetWatchdogTimeout(SlaveRole_t role, uint16_t timeout_ms)
 
 bool SlaveDriver_IsOnline(SlaveRole_t role, uint32_t timeout_ms)
 {
-    if (role < NUM_SLAVES)
-    {
-        return (HAL_GetTick() - g_slave_states[role].last_heartbeat_tick < timeout_ms);
-    }
-    return false;
+    SlaveState_t state;
+    return SlaveDriver_GetStateCopy_RTOS(role, &state) && state.heartbeat_seen &&
+           HAL_GetTick() - state.last_heartbeat_tick <= timeout_ms;
 }
 
 bool SlaveDriver_GetStateCopy_RTOS(SlaveRole_t role, SlaveState_t *pStateCopy)
 {
-    if (role >= NUM_SLAVES || pStateCopy == NULL)
+    if ((unsigned)role >= NUM_SLAVES || pStateCopy == NULL)
     {
         return false;
     }
@@ -269,7 +314,7 @@ SlaveRole_t GetSlaveRoleFromId(uint8_t node_id)
 
 void SlaveDriver_SetLimits(SlaveRole_t role, uint16_t speed_limit, uint16_t torque_limit)
 {
-    if (role < NUM_SLAVES)
+    if ((unsigned)role < NUM_SLAVES)
     {
         CAN_Master_Send_Limits(SLAVE_NODE_IDS[role], speed_limit, torque_limit);
     }
