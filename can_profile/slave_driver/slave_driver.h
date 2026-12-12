@@ -26,13 +26,16 @@ typedef struct
     float vel_estimate;
     uint16_t motor_power_watt;
     uint32_t last_heartbeat_tick;
+    uint32_t last_encoder_tick;
+    bool heartbeat_seen;
+    bool encoder_seen;
 } SlaveState_t;
 
 /**
  * @brief Inicjalizuje sterowniki wszystkich slave'ów i komunikację CAN.
  * @param hcan_void Wskaźnik do uchwytu peryferium CAN.
  */
-void SlaveDriver_Init(void *hcan_void);
+HAL_StatusTypeDef SlaveDriver_Init(void *hcan_void);
 
 // --- FUNKCJE DO WYSYŁANIA KOMEND (AKCJE) ---
 
@@ -40,14 +43,14 @@ void SlaveDriver_Init(void *hcan_void);
  * @brief Resetuje wybranego Slave'a
  * @param role Rola silnika (np. FLYWHEEL).
  */
-void SlaveDriver_Reboot(SlaveRole_t role);
+HAL_StatusTypeDef SlaveDriver_Reboot(SlaveRole_t role);
 
 /**
  * @brief Ustawia docelową prędkość dla wybranego silnika.
  * @param role Rola silnika (np. FLYWHEEL).
  * @param velocity Prędkość w [RPM].
  */
-void SlaveDriver_SetVelocity(SlaveRole_t role, float velocity);
+HAL_StatusTypeDef SlaveDriver_SetVelocity(SlaveRole_t role, float velocity);
 
 /**
  * @brief Ustawia docelowy moment obrotowy dla wybranego silnika.
@@ -55,6 +58,11 @@ void SlaveDriver_SetVelocity(SlaveRole_t role, float velocity);
  * @param torque Moment w [A].
  */
 void SlaveDriver_SetTorque(SlaveRole_t role, float torque);
+HAL_StatusTypeDef SlaveDriver_SetTorqueNm(SlaveRole_t role, float torque_nm);
+HAL_StatusTypeDef SlaveDriver_RequestStop(SlaveRole_t role);
+bool SlaveDriver_StopPending(SlaveRole_t role);
+void SlaveDriver_RetryStops(void);
+void SlaveDriver_ResetFeedback(SlaveRole_t role);
 
 /**
  * @brief Zmienia stan osi dla wybranego silnika.
@@ -67,7 +75,7 @@ void SlaveDriver_SetState(SlaveRole_t role, ODrive_Axis_State_t state);
  * @brief Wysyła komendę kasowania błędów do wybranego silnika.
  * @param role Rola silnika.
  */
-void SlaveDriver_ClearErrors(SlaveRole_t role);
+HAL_StatusTypeDef SlaveDriver_ClearErrors(SlaveRole_t role);
 
 // --- FUNKCJE DO ODCZYTYWANIA STANU (ZAPYTANIA) ---
 
@@ -113,7 +121,7 @@ bool SlaveDriver_IsOnline(SlaveRole_t role, uint32_t timeout_ms);
  * @param heartbeat_freq Częstotliwość wysyłania ramki heartbeat w Hz
  * @param telemetry_freq Częstotliwość wysyłania ramki telemetrii w Hz
  */
-void SlaveDriver_SetHeartbeatFreq(SlaveRole_t role, uint16_t heartbeat_freq, uint16_t telemetry_freq);
+HAL_StatusTypeDef SlaveDriver_SetHeartbeatFreq(SlaveRole_t role, uint16_t heartbeat_freq, uint16_t telemetry_freq);
 
 /**
  * @brief Pobiera w sposób bezpieczny pełną kopię stanu slave'a.
@@ -152,7 +160,7 @@ void SlaveDriver_SetLimits(SlaveRole_t role, uint16_t speed_limit, uint16_t torq
  * @param role Rola silnika.
  * @param torque_limit maksymalny moment w A
  */
-void SlaveDriver_SetTorqueLimit(SlaveRole_t role, float torque_limit);
+HAL_StatusTypeDef SlaveDriver_SetTorqueLimit(SlaveRole_t role, float torque_limit);
 
 /**
  * @brief Ustawia czas wyłączenia watchdoga w ms

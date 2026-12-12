@@ -8,12 +8,13 @@
 #include "can_wrapper.h"
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
 
 static uint8_t g_my_axis_id = 0;
 
 static CAN_Slave_Callbacks_t g_callbacks;
 
-static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, uint8_t *data);
+static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, const uint8_t *data, uint8_t len);
 
 volatile bool g_can_heartbeat_flag      = false;
 volatile bool g_can_telemetry_flag      = false;
@@ -33,7 +34,7 @@ volatile uint32_t g_heartbeat_period_ticks = PERIOD_TICKS(HEARTBEAT_FREQ_HZ);
 volatile uint32_t g_telemetry_period_ticks = PERIOD_TICKS(TELEMETRY_FREQ_HZ);
 
 #if defined (WATCHDOG_ENABLED)
-    const uint32_t watchdog_timeout_ms = 200;
+    volatile uint32_t watchdog_timeout_ms = 200;
     uint32_t volatile g_comm_timeout_cnt = 0; // Reset licznika po odebraniu ramki
     volatile bool g_watchdog_enabled = false;
 #endif
@@ -47,7 +48,7 @@ static void odrive_rx_callback(const CAN_Wrapper_RxHeader_t *pHeader, const uint
     if (axis_id == g_my_axis_id)
     {
         uint32_t cmd_id = pHeader->Identifier & 0x1F;
-        CAN_Slave_Process_Rx_Message(cmd_id, (uint8_t *)pData);
+        CAN_Slave_Process_Rx_Message(cmd_id, pData, pHeader->DataLength);
     }
 }
 
@@ -75,24 +76,29 @@ void CAN_Slave_Init(void *hcan_void, uint8_t my_axis_id, const CAN_Slave_Callbac
     CAN_Slave_RegisterCallbacks(callbacks);
 
     CAN_Wrapper_RegisterRxCallback(odrive_rx_callback);
-    CAN_Wrapper_ConfigFilter_ODrive(g_my_axis_id);
-    if (CAN_Wrapper_Start() != HAL_OK)
+    if (CAN_Wrapper_ConfigFilter_ODrive(g_my_axis_id) != HAL_OK ||
+        CAN_Wrapper_Start() != HAL_OK)
     {
         Error_Handler();
     }
 }
 
-static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, uint8_t *data)
-{   
-    #if defined (WATCHDOG_ENABLED)
-        g_comm_timeout_cnt = 0; // Reset licznika po odebraniu ramki
-    #endif
+static void refresh_watchdog(void)
+{
+#if defined(WATCHDOG_ENABLED)
+    g_comm_timeout_cnt = 0;
+    g_watchdog_enabled = watchdog_timeout_ms != 0;
+#endif
+}
 
+static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, const uint8_t *data, uint8_t len)
+{
     switch (cmd_id){
         
         case ODRIVE_SET_AXIS_REQUESTED_STATE:
         {
             uint32_t state;
+            if (len != sizeof(state)) break;
             memcpy(&state, data, sizeof(uint32_t));
             if (state == AXIS_STATE_CLOSED_LOOP_CONTROL)
             {
@@ -105,6 +111,7 @@ static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, uint8_t *data)
                 {
                     g_callbacks.set_speed(0.0f);
                 }
+                refresh_watchdog();
             }
             else if (state == AXIS_STATE_IDLE)
             {
@@ -126,31 +133,47 @@ static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, uint8_t *data)
         case ODRIVE_SET_INPUT_VEL:
         {
             float vel_rpm;
+            if (len != sizeof(vel_rpm)) break;
             memcpy(&vel_rpm, data, sizeof(float));
             // Automatyczne przełączenie na tryb regulacji pedkości
-            if (g_callbacks.set_speed)
+            if (g_callbacks.set_speed && isfinite(vel_rpm))
             {
                 // printf("CAN: Set speed to %.2f RPM\r\n", vel_rpm);
                 g_callbacks.set_speed(vel_rpm);
+                refresh_watchdog();
             }
             break;
         }
         case ODRIVE_SET_INPUT_TORQUE:
         {
             float torque_A;
+            if (len != sizeof(torque_A)) break;
             memcpy(&torque_A, data, sizeof(float));
             // printf("CAN: Set torque to %.2f A\r\n", torque_A);
             // Automatyczne przełączenie na tryb regulacji momentu
             // Domyślnie torque w A - do ustalenia czy w Nm czy w A
-            if (g_callbacks.set_torque)
+            if (g_callbacks.set_torque && isfinite(torque_A))
             {
                 g_callbacks.set_torque(torque_A);
+                refresh_watchdog();
+            }
+            break;
+        }
+        case DRV_SET_INPUT_TORQUE_NM:
+        {
+            float torque_nm;
+            if (len != sizeof(torque_nm)) break;
+            memcpy(&torque_nm, data, sizeof(torque_nm));
+            if (g_callbacks.set_torque_nm && isfinite(torque_nm))
+            {
+                g_callbacks.set_torque_nm(torque_nm);
+                refresh_watchdog();
             }
             break;
         }
         case ODRIVE_CLEAR_ERRORS:
         {
-            if (g_callbacks.clear_faults)
+            if (len == 0 && g_callbacks.clear_faults)
             {
                 g_callbacks.clear_faults();
             }
@@ -158,7 +181,7 @@ static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, uint8_t *data)
         }
         case ODRIVE_REBOOT:
         {
-            if (g_callbacks.reboot)
+            if (len == 0 && g_callbacks.reboot)
             {
                 g_callbacks.reboot();
             }
@@ -167,7 +190,7 @@ static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, uint8_t *data)
         case DRV_SET_WATCHDOG_TIMEOUT:
         {
             #if defined (WATCHDOG_ENABLED)
-                if (g_callbacks.set_watchdog_timeout)
+                if (len == 2 && g_callbacks.set_watchdog_timeout)
                 {
                     uint16_t timeout_ms;
                     memcpy(&timeout_ms, data, sizeof(uint16_t));
@@ -178,6 +201,7 @@ static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, uint8_t *data)
         }
         case ODRIVE_SET_HEARTBEAT_FREQ:
         {
+            if (len != 4) break;
             uint16_t new_heartbeat_freq_hz;
             uint16_t new_telemetry_freq_hz;
 
@@ -208,8 +232,9 @@ static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, uint8_t *data)
         case ODRIVE_SET_LIMITS:
         {   
             float new_torque_limit_A;
+            if (len != sizeof(new_torque_limit_A)) break;
             memcpy(&new_torque_limit_A, &data[0], sizeof(float));
-            if (g_callbacks.set_torque_limit_A)
+            if (g_callbacks.set_torque_limit_A && isfinite(new_torque_limit_A) && new_torque_limit_A >= 0)
             {
                 g_callbacks.set_torque_limit_A(new_torque_limit_A);
             }
@@ -217,7 +242,7 @@ static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, uint8_t *data)
         }
         case DRV_SET_PARAM:
         {
-            if (g_callbacks.set_param)
+            if (len == 8 && g_callbacks.set_param)
             {
                 uint16_t param_id;
                 memcpy(&param_id, &data[0], sizeof(uint16_t));
@@ -227,7 +252,7 @@ static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, uint8_t *data)
         }
         case DRV_GET_PARAM:
         {
-            if (g_callbacks.get_param)
+            if (len == 2 && g_callbacks.get_param)
             {
                 uint16_t param_id;
                 memcpy(&param_id, &data[0], sizeof(uint16_t));
@@ -237,7 +262,7 @@ static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, uint8_t *data)
         }
         case DRV_CONFIG_CMD:
         {
-            if (g_callbacks.config_cmd)
+            if (len == 1 && g_callbacks.config_cmd)
             {
                 g_callbacks.config_cmd(data[0]);
             }
@@ -248,7 +273,8 @@ static void CAN_Slave_Process_Rx_Message(uint32_t cmd_id, uint8_t *data)
             break;
     }
     g_last_cmd_id = cmd_id; // Zapisz ostatnią komendę do debugowania
-    memcpy(g_last_cmd_payload, data, 8); // Zapisz ostatni payload do debugowania
+    memset(g_last_cmd_payload, 0, sizeof(g_last_cmd_payload));
+    memcpy(g_last_cmd_payload, data, len);
     g_can_cmd_received_flag = true; // Ustaw flagę, że otrzymano komendę CAN
 }
 
@@ -337,7 +363,7 @@ void CAN_Slave_PrintLastCommand(void)
 
 void CAN_Slave_Heartbeat(void)
 {
-    uint8_t tx_data[8];
+    uint8_t tx_data[8] = {0};
 
     // uint16_t axis_error = MC_GetCurrentFaultsMotor1();       // faults that are currently active.
     // uint16_t occurred_faults = MC_GetOccurredFaultsMotor1(); // faults that have occurred on Motor 1 since its state machine moved to the #FAULT_NOW state.
@@ -356,8 +382,6 @@ void CAN_Slave_Heartbeat(void)
     memcpy(&tx_data[0], &axis_state, sizeof(uint16_t));
     memcpy(&tx_data[2], &axis_faults, sizeof(uint16_t));
     
-    // memcpy(&tx_data[4], &occurred_faults, sizeof(uint16_t));
-    // memcpy(&tx_data[6], &motor_power_int, sizeof(uint16_t));
 
     uint32_t id = ODRIVE_MAKE_CAN_ID(g_my_axis_id, ODRIVE_HEARTBEAT_MESSAGE);
     send_can_frame(id, tx_data, 8);

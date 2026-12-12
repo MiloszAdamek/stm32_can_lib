@@ -34,12 +34,12 @@ void CAN_Wrapper_RegisterRxCallback(CAN_RxCallback_t callback);
  * @brief Konfiguruje filtr CAN. Dla ODrive potrzebujemy filtrowania po Node ID.
  * @param node_id ID węzła (0-63), dla którego ramki mają być akceptowane.
  */
-void CAN_Wrapper_ConfigFilter_ODrive(uint32_t node_id);
+HAL_StatusTypeDef CAN_Wrapper_ConfigFilter_ODrive(uint32_t node_id);
 
 /**
  * @brief Konfiguruje filtr CAN tak, aby akceptował wszystkie ramki.
  */
-void CAN_Wrapper_ConfigFilter_AcceptAll(void);
+HAL_StatusTypeDef CAN_Wrapper_ConfigFilter_AcceptAll(void);
 
 /**
  * @brief Uruchamia peryferium CAN i aktywuje przerwania.
